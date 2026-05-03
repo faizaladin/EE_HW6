@@ -7,6 +7,7 @@ import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 
+import torch
 from torchvision import datasets as tv_datasets
 from skimage.util import view_as_windows
 
@@ -27,6 +28,9 @@ from pixelhop import Pixelhop
 
 warnings.filterwarnings("ignore")
 np.random.seed(1)
+
+DEVICE = 'cuda' if torch.cuda.is_available() else 'cpu'
+print(f"Using device: {DEVICE}")
 
 N_TRAIN_REDUCED = 10000
 N_TEST          = 10000
@@ -140,15 +144,24 @@ def run_pipeline(TH1, x_tr_sub, x_tr_all, y_tr_all, x_te, y_te,
         print("  Extracting test Hop-3 features ...")
     te_feat = extract_hop3(model, x_te)
 
-    # Feature standardisation
-    std = np.std(tr_feat, axis=0, keepdims=True)
-    std[std == 0] = 1.0
-    tr_feat /= std
-    te_feat /= std
+    # Feature standardisation (on GPU if available)
+    if DEVICE == 'cuda':
+        tr_t = torch.from_numpy(tr_feat).cuda()
+        te_t = torch.from_numpy(te_feat).cuda()
+        std_t = tr_t.std(dim=0, keepdim=True)
+        std_t[std_t == 0] = 1.0
+        tr_feat = (tr_t / std_t).cpu().numpy()
+        te_feat = (te_t / std_t).cpu().numpy()
+    else:
+        std = np.std(tr_feat, axis=0, keepdims=True)
+        std[std == 0] = 1.0
+        tr_feat /= std
+        te_feat /= std
 
     # Module 3 – XGBoost on Hop-3
     clf = xgb.XGBClassifier(
-        n_jobs=-1, objective='multi:softprob',
+        tree_method='hist', device=DEVICE,
+        objective='multi:softprob',
         max_depth=6, n_estimators=100,
         min_child_weight=5, gamma=5,
         subsample=0.8, learning_rate=0.1,
