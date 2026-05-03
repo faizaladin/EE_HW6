@@ -8,6 +8,7 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 
 import torch
+from tqdm import tqdm
 from torchvision import datasets as tv_datasets
 from skimage.util import view_as_windows
 
@@ -101,10 +102,10 @@ def build_pixelhop(TH1, TH2):
                     concatArg={'func': Concat})
 
 
-def extract_hop3(model, X, batch_size=BATCH_SIZE):
-    """Extract and flatten Hop-3 features in mini-batches to limit RAM use."""
+def extract_hop3(model, X, batch_size=BATCH_SIZE, desc='Extracting'):
     parts = []
-    for i in range(0, len(X), batch_size):
+    batches = range(0, len(X), batch_size)
+    for i in tqdm(batches, desc=desc, unit='batch'):
         Xb = X[i:i + batch_size]
         f  = model.transform_singleHop(Xb, layer=0)
         f  = model.transform_singleHop(f,  layer=1)
@@ -136,13 +137,8 @@ def run_pipeline(TH1, x_tr_sub, x_tr_all, y_tr_all, x_te, y_te,
     if verbose:
         print(f"  Module 1 time : {t_m1:.1f}s  | params: {n_p}")
 
-    if verbose:
-        print("  Extracting training Hop-3 features ...")
-    tr_feat = extract_hop3(model, x_tr_all)
-
-    if verbose:
-        print("  Extracting test Hop-3 features ...")
-    te_feat = extract_hop3(model, x_te)
+    tr_feat = extract_hop3(model, x_tr_all, desc='  Train features')
+    te_feat = extract_hop3(model, x_te,     desc='  Test features ')
 
     # Feature standardisation (on GPU if available)
     if DEVICE == 'cuda':
